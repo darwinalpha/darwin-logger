@@ -103,6 +103,8 @@ src/darwin_logger/
 
 上下文字段以 ` key=value` 追加。关闭颜色时，即使格式串仍保留占位符，输出也不会有 ANSI 码。
 
+文件 sink 也使用 `ConsoleFormatter`，但强制 `use_color=False`：`for_file()` 构造的文件 formatter 把颜色占位符展开为空串，因此默认格式可直接用于文件，且文件里不会出现 ANSI 码。
+
 ### 5.2 JsonFormatter
 
 每条记录变成一个 JSON 对象：
@@ -124,7 +126,7 @@ src/darwin_logger/
 
 ## 6. Sink
 
-`create_console_handler(stream, formatter)` 包装 `logging.StreamHandler`。库在配置时绑定 `sys.stderr`，因此使用 `capsys` 的测试应断言 `captured.err`。
+`create_console_handler(stream, formatter)` 包装 `logging.StreamHandler`。库传入的是一个代理流，它在**写入时**才解析当前的 `sys.stderr`，而不是在配置时绑定某个流对象；因此 stderr 之后被替换（`capsys`、CI 捕获、shell 重定向）时，记录依然会写入新的流。代理流会吞掉写入异常：日志库不应让应用崩溃，而 stdlib 的 `handleError` 只防 `OSError`，关闭的流抛的 `ValueError` 会从错误处理里逃逸。
 
 `create_file_handler(path, rotation)`：
 
@@ -195,6 +197,8 @@ uv run --extra test python -m pytest tests -q
 | 非法级别静默变 `INFO` | 抛 `InvalidLevelError` |
 | `NO_COLOR` 按值判断 | 存在即禁用 |
 | 总是 `StreamHandler(sys.stderr)` | 可用 `LOG_STDERR=0` 关闭 |
+| console handler 在配置时绑定 `sys.stderr` | handler 每次写入都解析当前的 `sys.stderr` |
+| 文件 sink 用普通 `Formatter`，记录全部丢失 | 文件 sink 能识别颜色占位符，且不输出 ANSI |
 | 单个 `FileHandler`，无轮转 | 支持大小/时间轮转 |
 | 无结构化输出 | `LOG_JSON=1` 开启采集友好的 JSON |
 | 清空所有 root handler | 默认只移除本库创建的 handler |

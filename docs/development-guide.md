@@ -105,6 +105,8 @@ Color resolution order:
 
 Context fields are appended as ` key=value` pairs. With colors off, the output contains no ANSI sequences even when the placeholders remain in the format string.
 
+The file sink also uses `ConsoleFormatter`, but forces `use_color=False`: the `for_file()` constructor expands the colour placeholders to empty strings, so the default format works for files as well and the file never contains ANSI sequences.
+
 ### 5.2 JsonFormatter
 
 Each record becomes one JSON object:
@@ -126,7 +128,7 @@ Reserved keys cannot be overridden by `extra` or context. Non-serializable value
 
 ## 6. Sinks
 
-`create_console_handler(stream, formatter)` wraps `logging.StreamHandler`. The library binds `sys.stderr` at configuration time, so tests using `capsys` should assert on `captured.err`.
+`create_console_handler(stream, formatter)` wraps `logging.StreamHandler`. The library passes a proxy stream that resolves the *current* `sys.stderr` at write time instead of binding a stream object at configuration time; records therefore still reach the new stream when stderr is replaced later (`capsys`, CI capture, shell redirection). The proxy swallows write errors: a logging library must not take the application down, and stdlib's `handleError` only guards against `OSError`, so the `ValueError` raised by a closed stream would escape the error handler itself.
 
 `create_file_handler(path, rotation)`:
 
@@ -197,6 +199,8 @@ There is no compatibility layer. Key differences from the old `darwin_common.log
 | Invalid level silently became `INFO` | `InvalidLevelError` is raised |
 | `NO_COLOR` presence enabled/disabled by value | Presence alone disables colors |
 | Always `StreamHandler(sys.stderr)` | stderr can be disabled with `LOG_STDERR=0` |
+| Console handler bound `sys.stderr` at configuration time | The handler resolves the current `sys.stderr` on every write |
+| File sink used a plain `Formatter` and dropped every record | The file sink understands the colour placeholders and never emits ANSI |
 | Single `FileHandler`, no rotation | Size/time rotation supported |
 | No structured output | `LOG_JSON=1` enables collector-friendly JSON |
 | Cleared all root handlers | Only library-owned handlers are removed by default |

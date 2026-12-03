@@ -91,6 +91,16 @@ class ConsoleFormatter(logging.Formatter):
         super().__init__(fmt if fmt is not None else DEFAULT_TEXT_FORMAT, datefmt)
         self.use_color = should_use_color(stream, use_color)
 
+    @classmethod
+    def for_file(cls, fmt: str | None = None, datefmt: str | None = None) -> "ConsoleFormatter":
+        """Build a formatter for a file sink.
+
+        Same placeholder support as the console variant, but colour is always
+        off: a log file has to stay plain text, and ANSI escapes would only
+        pollute it.
+        """
+        return cls(fmt, datefmt, use_color=False, stream=None)
+
     def format(self, record: logging.LogRecord) -> str:
         color = LEVEL_COLORS.get(record.levelno, "") if self.use_color else ""
         reset = RESET if self.use_color else ""

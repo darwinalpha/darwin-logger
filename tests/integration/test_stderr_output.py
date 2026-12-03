@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import io
 import json
 import logging
+import sys
 
 from darwin_logger import (
     bind_context,
@@ -74,3 +76,64 @@ def test_named_logger_level(capsys) -> None:
     captured = capsys.readouterr()
     assert "hidden" not in captured.err
     assert "shown" in captured.err
+
+
+def test_console_follows_stderr_redirect() -> None:
+    """The console handler must resolve sys.stderr at write time.
+
+    A handler that snapshots the stream object keeps writing to the old
+    stream, so every record is lost once stderr is replaced -- which is what
+    pytest's capsys, CI capture and shell redirection all do.
+    """
+    configure_logging(level="INFO", fmt="%(levelname)s %(message)s", use_color=False, from_env=False)
+    original = sys.stderr
+    replacement = io.StringIO()
+    sys.stderr = replacement
+    try:
+        get_logger("cli").info("after redirect")
+    finally:
+        sys.stderr = original
+    assert "after redirect" in replacement.getvalue()
+
+
+def test_console_survives_closed_stderr() -> None:
+    """A closed stderr must not turn into an internal logging error.
+
+    When the captured stream is closed before the next record is emitted, a
+    snapshot-based handler raises ValueError inside logging, which is only
+    reported as an internal error and silently drops the record.
+    """
+    configure_logging(level="INFO", fmt="%(levelname)s %(message)s", use_color=False, from_env=False)
+    original = sys.stderr
+    closed = io.StringIO()
+    sys.stderr = closed
+    try:
+        get_logger("cli").info("before close")
+        closed.close()
+        get_logger("cli").info("after close")
+    finally:
+        sys.stderr = original
+
+
+def test_console_leaves_foreign_handlers_alone() -> None:
+    """Only the handlers this library installs may be re-pointed.
+
+    pytest's LogCaptureHandler is a StreamHandler too, and caplog reads its
+    stream with getvalue(). Swapping the stream of every root handler would
+    break the caller's own capture, so a handler added by the caller must
+    keep writing to its own stream.
+    """
+    configure_logging(level="INFO", fmt="%(message)s", use_color=False, from_env=False)
+    foreign_buffer = io.StringIO()
+    foreign = logging.StreamHandler(foreign_buffer)
+    logging.root.addHandler(foreign)
+    original = sys.stderr
+    sys.stderr = io.StringIO()
+    try:
+        get_logger("cli").info("shared record")
+    finally:
+        sys.stderr = original
+        logging.root.removeHandler(foreign)
+    # The foreign handler still owns its stream and received the record.
+    assert foreign.stream is foreign_buffer
+    assert "shared record" in foreign_buffer.getvalue()

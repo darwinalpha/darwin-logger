@@ -109,6 +109,8 @@ RotationConfig(kind="time", when="midnight", interval=1, backup_count=7)
 
 The parent directory is created automatically. Handlers created by this library are closed and replaced on `reconfigure_logging()` and `reset_logging()`.
 
+The file sink uses the same format string as the console sink. `%(log_color)s` and `%(reset)s` expand to empty strings in the file, so the default format works for files as well without a custom `fmt`.
+
 ---
 
 ## 4. Environment variables
@@ -184,6 +186,8 @@ Text format supports two optional placeholders:
 ```
 
 When colors are off, both placeholders expand to empty strings. Color resolution order is: explicit `use_color` > `NO_COLOR` > `FORCE_COLOR` > `DARWIN_COLOR` > stream `isatty()`. JSON output never contains ANSI codes.
+
+File output never contains ANSI codes either: the file sink shares the same format string as the console, but forces color off and expands `%(log_color)s` and `%(reset)s` to empty strings.
 
 ---
 

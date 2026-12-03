@@ -109,6 +109,8 @@ RotationConfig(kind="time", when="midnight", interval=1, backup_count=7)
 
 父目录会自动创建。`reconfigure_logging()` 与 `reset_logging()` 会关闭并替换本库创建的 handler。
 
+文件 sink 与 console sink 使用同一个格式串，`%(log_color)s` 与 `%(reset)s` 在文件里会展开为空串，因此默认格式可以直接用于文件，无需自定义 `fmt`。
+
 ---
 
 ## 4. 环境变量
@@ -184,6 +186,8 @@ from darwin_logger import (
 ```
 
 关闭颜色时两个占位符展开为空串。颜色判定顺序：显式 `use_color` > `NO_COLOR` > `FORCE_COLOR` > `DARWIN_COLOR` > 流的 `isatty()`。JSON 输出永远不含 ANSI 码。
+
+文件输出同样永远不含 ANSI 码：文件 sink 与 console 共用同一个格式串，但会强制关闭颜色，把 `%(log_color)s` 与 `%(reset)s` 展开为空串。
 
 ---
 

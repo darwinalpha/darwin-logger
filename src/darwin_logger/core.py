@@ -55,6 +55,43 @@ _LOCK = threading.RLock()
 _STATE = _State()
 
 
+class _LiveStderr:
+    """A stream facade that resolves ``sys.stderr`` at write time.
+
+    ``logging.StreamHandler`` captures the stream object when the handler is
+    created. When stderr is replaced afterwards -- pytest's ``capsys``, CI
+    capture, a shell redirection set up after configuration -- the handler
+    keeps writing to the stale, often already closed, stream. The record is
+    then lost, or surfaces as an internal "I/O operation on closed file"
+    error. Delegating at write time removes that whole class of noise.
+
+    Deliberately not an ``io`` subclass: the handler only needs
+    ``write``/``flush``, and inheriting ``io.TextIOBase`` would drag in
+    abstract methods that other capture machinery may probe.
+
+    A broken stderr is swallowed on purpose. A logging library must never
+    take the application down, and stdlib's ``handleError`` only guards
+    against ``OSError``: a closed stream raises ``ValueError``, which would
+    escape the error handler itself and crash the caller. When the stream is
+    unusable there is nowhere left to report to anyway, so the record is
+    dropped instead.
+    """
+
+    def write(self, text: str) -> int:
+        try:
+            return sys.stderr.write(text)
+        except Exception:  # noqa: BLE001 - a closed/broken stderr must not crash
+            return len(text)
+
+    def flush(self) -> None:
+        try:
+            flush = getattr(sys.stderr, "flush", None)
+            if callable(flush):
+                flush()
+        except Exception:  # noqa: BLE001 - a closed/broken stderr must not crash
+            return
+
+
 def normalize_level(level: int | str) -> int:
     """Convert a level name or number to an integer, raising on invalid input."""
     if isinstance(level, bool):
@@ -171,12 +208,23 @@ def _install(config: LoggingConfig, replace_existing: bool) -> None:
 
     handlers: list[logging.Handler] = []
     if config.stderr:
-        handlers.append(create_console_handler(sys.stderr, _formatter_for(config, sys.stderr)))
+        # _LiveStderr resolves the current sys.stderr on every write, so a
+        # later redirect (capsys, CI capture, shell redirection) is picked up
+        # instead of leaving the record in a stale stream.
+        handlers.append(
+            create_console_handler(_LiveStderr(), _formatter_for(config, sys.stderr))
+        )
     if config.file:
         file_formatter = (
             JsonFormatter(service=config.service, env=config.env)
             if config.json
-            else logging.Formatter(config.fmt, config.datefmt)
+            # The default text format carries the console-only %(log_color)s
+            # and %(reset)s placeholders. A plain logging.Formatter cannot
+            # expand them and raises KeyError('log_color') on the first
+            # record, which leaves the file empty. ConsoleFormatter knows the
+            # placeholders; use_color=False makes it expand them to empty
+            # strings so the file stays free of ANSI escapes.
+            else ConsoleFormatter.for_file(config.fmt, config.datefmt)
         )
         handlers.append(create_file_handler(Path(config.file), config.rotation))
         handlers[-1].setFormatter(file_formatter)
